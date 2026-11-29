@@ -13,6 +13,7 @@ for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ[name] = "2"
 
 import contextlib
+import ctypes
 import csv
 import gc
 import hashlib
@@ -20,11 +21,13 @@ import io
 import json
 import multiprocessing as mp
 import random
+import shutil
 import sys
+import tempfile
 import time
 import traceback
-from collections import Counter
-from concurrent.futures import ProcessPoolExecutor
+from collections import Counter, deque
+from concurrent.futures import ProcessPoolExecutor, wait
 from functools import partial
 from itertools import islice
 from itertools import product
@@ -59,10 +62,11 @@ MODEL_NAME = "mlpmodel"
 STAGE = "full"
 SEEDS = (42, 727, 914)
 CUDA_DEVICE_INDEX = 2  # 对应 nvidia-smi 中的 GPU 编号。
-PARALLEL_WORKERS = 2  # 22 vCPU / 110 GB 服务器的初始设置，可按实际吞吐调整。
+PARALLEL_WORKERS = 16  # 22 vCPU / 110 GB 服务器的初始设置，可按实际吞吐调整。
 DATA_PATH = PROJECT_ROOT / "datasets" / DATA_FOLDER
 OUTPUT_ROOT = Path(__file__).resolve().parent
 SPLIT_ROOT = OUTPUT_ROOT.parent / "splits"
+CACHE_ROOT = PROJECT_ROOT.parent / "gait_cache"  # AutoDL 数据盘，独立进程目录
 TEST_SPLIT, VAL_SPLIT = 0.3, 0.5
 PHASE_DATASET = DATASET_NAME in {"widar", "gait"}
 SUMMARY_FIELDS = ["seed", "combo_name", "model", "best_val_acc",
@@ -198,11 +202,32 @@ def initialize_worker():
     torch.set_num_threads(2)
 
 
+def release_cpu_memory():
+    """释放无引用对象，并尝试归还 Linux/glibc 空闲堆内存。"""
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (OSError, AttributeError):
+            pass
+
+
 def ordered_parallel_map(executor, function, items):
-    """每批最多提交 2 × 工作进程数个任务，按输入顺序返回。"""
+    """每批最多提交 4 × 工作进程数个任务，按输入顺序返回。"""
     iterator = iter(items)
-    while batch := list(islice(iterator, PARALLEL_WORKERS * 2)):
-        yield from executor.map(function, batch)
+    while batch := list(islice(iterator, PARALLEL_WORKERS * 4)):
+        futures = deque()
+        try:
+            for item in batch:
+                futures.append(executor.submit(function, item))
+            while futures:
+                yield futures[0].result()
+                futures.popleft()
+        finally:
+            # 失败时等本批正在运行的任务结束，避免清理目录时仍有写入。
+            for future in futures:
+                future.cancel()
+            wait(futures)
 
 
 def read_raw_file(path):
@@ -291,7 +316,35 @@ def process_sample(item, steps, phase_zscore=False, padding_length=None):
         raise RuntimeError(f"样本索引 {index} 预处理失败，整个组合失败，禁止丢弃样本") from exc
 
 
-def process_data(raw, pipeline_steps, padding_length, prefix_cache, labels, groups, classes, executor, summary_log=None):
+class CacheStorageError(RuntimeError):
+    """缓存读写失败时停止实验，避免将磁盘故障记为算法失败。"""
+
+
+def process_cached_sample(item, steps, phase_zscore=False, padding_length=None):
+    index, path = item
+    try:
+        data = np.load(path, allow_pickle=False)
+    except (OSError, ValueError, EOFError) as exc:
+        raise CacheStorageError(f"读取缓存失败: {path}") from exc
+    return process_sample((index, data), steps, phase_zscore, padding_length)
+
+
+def write_cache_sample(item, steps, cache_dir, from_disk=False):
+    """工作进程直接写无压缩 .npy；min-max 原子替换同一样本。"""
+    index, _ = item
+    result = (process_cached_sample(item, steps) if from_disk
+              else process_sample(item, steps))
+    path = cache_dir / f"{index:06d}.npy"
+    temp = path.with_suffix(".tmp.npy")
+    try:
+        np.save(temp, result, allow_pickle=False)
+        temp.replace(path)
+    except (OSError, ValueError) as exc:
+        raise CacheStorageError(f"写入缓存失败: {path}") from exc
+    # 不向主进程返回大数组。
+
+
+def process_data(raw, pipeline_steps, padding_length, prefix_cache, labels, groups, classes, executor, cache_dir, summary_log=None):
     """step 2：每个预设/组合仅处理一次，三个种子复用；不允许丢样本。
 
     相邻组合复用 denoise/outliers/calibrate 公共前缀及 min-max 结果。
@@ -313,19 +366,39 @@ def process_data(raw, pipeline_steps, padding_length, prefix_cache, labels, grou
     steps = dict(pipeline_steps)
     prefix = {key: steps.pop(key) for key in ("denoise", "outliers", "calibrate")}
     key = json_text(prefix)
+    prefix_dir = cache_dir / "prefix"
     if prefix_cache.get("key") != key:
         prefix_cache.clear()
-        prefix_cache["data"] = list(ordered_parallel_map(
-            executor, partial(process_sample, steps=prefix), enumerate(raw)))
+        release_cpu_memory()
+        try:
+            if prefix_dir.exists():
+                shutil.rmtree(prefix_dir)
+            prefix_dir.mkdir()
+        except OSError as exc:
+            raise CacheStorageError(f"无法重建缓存目录: {prefix_dir}") from exc
+        report("正在构建磁盘公共前缀缓存:", prefix_dir)
+        writer = partial(write_cache_sample, steps=prefix, cache_dir=prefix_dir)
+        for index, _ in enumerate(ordered_parallel_map(executor, writer, enumerate(raw)), 1):
+            if index % 1000 == 0 or index == len(raw):
+                report(f"公共前缀缓存: {index}/{len(raw)}")
+        prefix_cache["data"] = [prefix_dir / f"{i:06d}.npy" for i in range(len(raw))]
         prefix_cache["key"] = key
     method = steps.get("normalize", {}).get("method")
     if method == "min-max":
         if "minmax_data" not in prefix_cache:
-            prefix_cache["minmax_data"] = list(ordered_parallel_map(
-                executor, partial(process_sample, steps={"normalize": steps["normalize"]}),
-                enumerate(prefix_cache["data"])))
-            # min-max 分支排在 z-score 之后，后续不再需要复数前缀数组。
-            del prefix_cache["data"]
+            source = prefix_cache.pop("data")
+            writer = partial(write_cache_sample, steps={"normalize": steps["normalize"]},
+                             cache_dir=prefix_dir, from_disk=True)
+            try:
+                for index, _ in enumerate(ordered_parallel_map(executor, writer, enumerate(source)), 1):
+                    if index % 1000 == 0 or index == len(source):
+                        report(f"min-max 磁盘缓存: {index}/{len(source)}")
+            except Exception:
+                # 部分文件已覆盖，下一组合必须重新构建公共前缀。
+                prefix_cache.clear()
+                raise
+            prefix_cache["minmax_data"] = source
+            release_cpu_memory()
         source = prefix_cache["minmax_data"]
         steps.pop("normalize")
     else:
@@ -333,10 +406,26 @@ def process_data(raw, pipeline_steps, padding_length, prefix_cache, labels, grou
     phase_zscore = PHASE_DATASET and method == "z-score"
     if phase_zscore or (DATASET_NAME == "xrf55" and method in {"z-score", "min-max"}):
         steps.pop("normalize")
-    worker = partial(process_sample, steps=steps, phase_zscore=phase_zscore,
+    worker = partial(process_cached_sample, steps=steps, phase_zscore=phase_zscore,
                      padding_length=padding_length)
-    processed = list(ordered_parallel_map(executor, worker, enumerate(source)))
-    processed_data = np.stack(processed)
+    # 预分配最终数组，逐样本写入，避免 list + np.stack 的双份数据。
+    processed_data = None
+    for index, result in enumerate(ordered_parallel_map(executor, worker, enumerate(source))):
+        if processed_data is None:
+            processed_data = np.empty((len(source), *result.shape), dtype=result.dtype)
+        if result.shape != processed_data.shape[1:]:
+            raise ValueError(f"样本 {index} 的预处理输出形状不一致: {result.shape}")
+        # 保留 NumPy 类型提升规则，不主动降低 CSI 浮点/复数精度。
+        dtype = np.result_type(processed_data.dtype, result.dtype)
+        if dtype != processed_data.dtype:
+            expanded = np.empty(processed_data.shape, dtype=dtype)
+            expanded[:index] = processed_data[:index]
+            processed_data = expanded
+            del expanded
+        processed_data[index] = result
+    if processed_data is None:
+        raise RuntimeError("预处理未返回有效样本")
+    del result
     report(f"处理完成样本数: {len(processed_data)}")
     report(f"处理后数据形状 (N, T, F, A): {processed_data.shape}; dtype={processed_data.dtype}")
     report(f"处理后单样本形状: {processed_data.shape[1:]}; padding_length={padding_length}")
@@ -488,7 +577,7 @@ def read_summary(path):
         return list(csv.DictReader(handle))
 
 
-def run_experiments(executor, start=0, stop=160):
+def run_experiments(executor, cache_dir, start=0, stop=160):
     params = load_params(DATASET_NAME)
     if DATASET_NAME == "xrf55":
         params["num_epochs"] = 50
@@ -546,7 +635,9 @@ def run_experiments(executor, start=0, stop=160):
             set_seed(SEEDS[0])
             # step 2：处理一次，仅复制统计信息供所有种子/模型的日志复用。
             data = process_data(raw, steps, params["padding_length"], prefix_cache,
-                                labels, groups, classes, executor, summary_log=process_capture)
+                                labels, groups, classes, executor, cache_dir, summary_log=process_capture)
+        except (CacheStorageError, MemoryError):
+            raise
         except Exception:
             error = traceback.format_exc()
         for seed in SEEDS:
@@ -571,17 +662,22 @@ def run_experiments(executor, start=0, stop=160):
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
             del split
+            release_cpu_memory()
         del data
+        release_cpu_memory()
     print("实验结束；失败项已记录，正常续跑会跳过。")
 
 
 def main(start=0, stop=160):
     # spawn 在 Windows/Linux 上使用相同的启动方式，工作进程不继承主进程 CUDA 状态。
     # 读取和全部预处理共用此池；退出脚本时统一关闭。
-    with ProcessPoolExecutor(max_workers=PARALLEL_WORKERS,
-                             mp_context=mp.get_context("spawn"),
-                             initializer=initialize_worker) as executor:
-        run_experiments(executor, start, stop)
+    CACHE_ROOT.mkdir(parents=True, exist_ok=True)
+    # 每个实验进程使用独立目录；先关闭工作进程，再清理缓存。
+    with tempfile.TemporaryDirectory(prefix=f"gait-{os.getpid()}-", dir=CACHE_ROOT) as cache_dir:
+        with ProcessPoolExecutor(max_workers=PARALLEL_WORKERS,
+                                 mp_context=mp.get_context("spawn"),
+                                 initializer=initialize_worker) as executor:
+            run_experiments(executor, Path(cache_dir), start, stop)
 
 
 if __name__ == "__main__":
