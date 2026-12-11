@@ -1,0 +1,2 @@
+﻿seed,combo_name,model,best_val_acc,test_acc,macro_f1,output_dir,status,training_seconds,split_digest,run_digest
+727,hampel_w5_s3+outlier_z-score+robust+z-score+decimate15,mlpmodel,0.3247505632442871,0.2877373672352752,0.26207957680642396,/root/autodl-tmp/Preprocessing/test_gait/full_test/result727/727+hampel_w5_s3+outlier_z-score+robust+z-score+decimate15+mlpmodel,ok,1416.4799588397145,5eeb095ec8cc3a313689d5a0f373d2f459391b3df4b398b1a2cf7be8de4dab28,16e6c30e264b901db7af3be45bed69de92b36e295446d6ff6b105b686217d17a
