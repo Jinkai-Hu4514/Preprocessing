@@ -76,26 +76,13 @@ def load_mean_accuracy(results_dir):
     return accuracy
 
 
-def build_heatmap(accuracy):
-    fig, (ax, cax) = plt.subplots(
-        ncols=2, figsize=(8.1, 7.5), width_ratios=(1, 0.035)
-    )
-    fig.subplots_adjust(left=0.15, right=0.885, bottom=0.075, top=0.94, wspace=0.055)
-
-    # ElderAL has its own scale, with room for scores below random guessing.
-    norm = Normalize(vmin=10, vmax=100)
+def draw_heatmap(ax, accuracy, norm):
+    """Draw the score cells and their annotations on an existing axis."""
     mesh = ax.pcolormesh(
         np.ma.masked_invalid(accuracy), cmap="cividis", norm=norm,
         edgecolors="white", linewidth=0.5,
     )
     ax.invert_yaxis()
-    ax.set_xticks(np.arange(len(PRESETS)) + 0.5, list(PRESETS.values()))
-    ax.tick_params(axis="both", length=0, pad=6, labelsize=9)
-    ax.set_yticks(np.arange(len(MODELS)) + 0.5, MODELS, fontsize=7.5)
-    ax.set_title(
-        f"(a)ElderAL   Random baseline = {RANDOM_BASELINE:.2f}%",
-        loc="left", fontsize=13, fontweight="bold", pad=11,
-    )
     for spine in ax.spines.values():
         spine.set_visible(False)
 
@@ -114,6 +101,25 @@ def build_heatmap(accuracy):
                 x + 0.5, y + 0.5, f"{value:.2f}", ha="center", va="center",
                 fontsize=9, color="white" if brightness < 0.46 else "#111111",
             )
+    return mesh
+
+
+def build_heatmap(accuracy):
+    fig, (ax, cax) = plt.subplots(
+        ncols=2, figsize=(8.1, 7.5), width_ratios=(1, 0.035)
+    )
+    fig.subplots_adjust(left=0.15, right=0.885, bottom=0.075, top=0.94, wspace=0.055)
+
+    # ElderAL has its own scale, with room for scores below random guessing.
+    norm = Normalize(vmin=10, vmax=100)
+    mesh = draw_heatmap(ax, accuracy, norm)
+    ax.set_xticks(np.arange(len(PRESETS)) + 0.5, list(PRESETS.values()))
+    ax.tick_params(axis="both", length=0, pad=6, labelsize=9)
+    ax.set_yticks(np.arange(len(MODELS)) + 0.5, MODELS, fontsize=7.5)
+    ax.set_title(
+        f"(a)ElderAL   Random baseline = {RANDOM_BASELINE:.2f}%",
+        loc="left", fontsize=13, fontweight="bold", pad=11,
+    )
 
     colorbar = fig.colorbar(mesh, cax=cax)
     colorbar.set_ticks(

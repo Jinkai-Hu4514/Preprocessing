@@ -1,0 +1,27 @@
+﻿dataset,model,preprocessing,algorithm,algorithm_key,n_pipelines,n_seeds,n_runs,mean_accuracy_pct,category_mean_accuracy_pct,effect_vs_category_mean_pp,raw_mean_accuracy_pct,effect_vs_raw_pp
+Elder,CSITime,Denoising,Wavelet,wavelet,16,3,48,81.96914732,79.59115303,2.37799429,91.84263866,-9.87349134
+Elder,CSITime,Denoising,Butterworth,butterworth_o5_c0.3,16,3,48,85.82440805,79.59115303,6.23325502,91.84263866,-6.01823061
+Elder,CSITime,Denoising,Savitzky-Golay,savgol_w7_p3,16,3,48,86.145603,79.59115303,6.55444997,91.84263866,-5.69703566
+Elder,CSITime,Denoising,Bandpass,bandpass_0.5-50,16,3,48,81.74117837,79.59115303,2.15002534,91.84263866,-10.10146029
+Elder,CSITime,Denoising,Hampel,hampel_w5_s3,16,3,48,62.27542841,79.59115303,-17.31572462,91.84263866,-29.56721025
+Elder,CSITime,Outlier handling,IQR,iqr,40,3,120,77.81707205,79.59115303,-1.77408098,91.84263866,-14.02556661
+Elder,CSITime,Outlier handling,Z-score,outlier_z-score,40,3,120,81.36523402,79.59115303,1.77408098,91.84263866,-10.47740464
+Elder,CSITime,Normalization,Z-score,z-score,40,3,120,77.22003409,79.59115303,-2.37111894,91.84263866,-14.62260457
+Elder,CSITime,Normalization,Min-max,min-max,40,3,120,81.96227197,79.59115303,2.37111894,91.84263866,-9.88036669
+Elder,CSITime,Subcarrier interpolation,Linear,linear64,20,3,60,79.24511701,79.59115303,-0.34603602,91.84263866,-12.59752165
+Elder,CSITime,Subcarrier interpolation,Cubic,cubic64,20,3,60,78.60005528,79.59115303,-0.99109775,91.84263866,-13.24258338
+Elder,CSITime,Subcarrier interpolation,Nearest,nearest64,20,3,60,79.01639948,79.59115303,-0.57475355,91.84263866,-12.82623917
+Elder,CSITime,Subcarrier interpolation,Decimate,decimate64,20,3,60,81.50304035,79.59115303,1.91188732,91.84263866,-10.3395983
+Elder,ResNet2D,Denoising,Wavelet,wavelet,16,3,48,70.60213976,69.9986756,0.60346416,83.29924452,-12.69710475
+Elder,ResNet2D,Denoising,Butterworth,butterworth_o5_c0.3,16,3,48,79.36457758,69.9986756,9.36590197,83.29924452,-3.93466694
+Elder,ResNet2D,Denoising,Savitzky-Golay,savgol_w7_p3,16,3,48,77.09479224,69.9986756,7.09611664,83.29924452,-6.20445228
+Elder,ResNet2D,Denoising,Bandpass,bandpass_0.5-50,16,3,48,71.79559379,69.9986756,1.79691819,83.29924452,-11.50365073
+Elder,ResNet2D,Denoising,Hampel,hampel_w5_s3,16,3,48,51.13627465,69.9986756,-18.86240096,83.29924452,-32.16296987
+Elder,ResNet2D,Outlier handling,IQR,iqr,40,3,120,67.09337571,69.9986756,-2.90529989,83.29924452,-16.2058688
+Elder,ResNet2D,Outlier handling,Z-score,outlier_z-score,40,3,120,72.90397549,69.9986756,2.90529989,83.29924452,-10.39526903
+Elder,ResNet2D,Normalization,Z-score,z-score,40,3,120,65.18753455,69.9986756,-4.81114105,83.29924452,-18.11170997
+Elder,ResNet2D,Normalization,Min-max,min-max,40,3,120,74.80981666,69.9986756,4.81114105,83.29924452,-8.48942786
+Elder,ResNet2D,Subcarrier interpolation,Linear,linear64,20,3,60,70.49594619,69.9986756,0.49727059,83.29924452,-12.80329832
+Elder,ResNet2D,Subcarrier interpolation,Cubic,cubic64,20,3,60,70.19683987,69.9986756,0.19816427,83.29924452,-13.10240464
+Elder,ResNet2D,Subcarrier interpolation,Nearest,nearest64,20,3,60,69.5567072,69.9986756,-0.4419684,83.29924452,-13.74253731
+Elder,ResNet2D,Subcarrier interpolation,Decimate,decimate64,20,3,60,69.74520914,69.9986756,-0.25346646,83.29924452,-13.55403538

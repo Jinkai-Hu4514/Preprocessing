@@ -1,0 +1,35 @@
+﻿dataset,model,preprocessing,algorithm,algorithm_key,n_pipelines,n_seeds,n_runs,mean_accuracy_pct,category_mean_accuracy_pct,effect_vs_category_mean_pp,raw_mean_accuracy_pct,effect_vs_raw_pp
+Gait,MLP,Denoising,Wavelet,wavelet,64,3,192,78.03722288,77.25778101,0.77944187,95.92790326,-17.89068037
+Gait,MLP,Denoising,Butterworth,butterworth_o5_c0.3,64,3,192,78.659006,77.25778101,1.40122499,95.92790326,-17.26889726
+Gait,MLP,Denoising,Savitzky-Golay,savgol_w7_p3,64,3,192,78.68483072,77.25778101,1.42704971,95.92790326,-17.24307253
+Gait,MLP,Denoising,Bandpass,bandpass_0.5-50,64,3,192,73.11219708,77.25778101,-4.14558394,95.92790326,-22.81570618
+Gait,MLP,Denoising,Hampel,hampel_w5_s3,64,3,192,77.79564837,77.25778101,0.53786736,95.92790326,-18.13225488
+Gait,MLP,Outlier handling,IQR,iqr,160,3,480,77.18078897,77.25778101,-0.07699204,95.92790326,-18.74711429
+Gait,MLP,Outlier handling,Z-score,outlier_z-score,160,3,480,77.33477305,77.25778101,0.07699204,95.92790326,-18.5931302
+Gait,MLP,Phase calibration,Linear,linear,80,3,240,90.16880816,77.25778101,12.91102715,95.92790326,-5.7590951
+Gait,MLP,Phase calibration,Polynomial,polynomial_d3,80,3,240,88.30730095,77.25778101,11.04951993,95.92790326,-7.62060231
+Gait,MLP,Phase calibration,STC,stc,80,3,240,90.20189248,77.25778101,12.94411146,95.92790326,-5.72601078
+Gait,MLP,Phase calibration,Robust,robust,80,3,240,40.35312247,77.25778101,-36.90465854,95.92790326,-55.57478079
+Gait,MLP,Normalization,Z-score,z-score,160,3,480,79.32629119,77.25778101,2.06851018,95.92790326,-16.60161207
+Gait,MLP,Normalization,Min-max,min-max,160,3,480,75.18927084,77.25778101,-2.06851018,95.92790326,-20.73863242
+Gait,MLP,Subcarrier interpolation,Linear,linear15,80,3,240,77.02643572,77.25778101,-0.23134529,95.92790326,-18.90146754
+Gait,MLP,Subcarrier interpolation,Cubic,cubic15,80,3,240,77.34490977,77.25778101,0.08712875,95.92790326,-18.58299349
+Gait,MLP,Subcarrier interpolation,Nearest,nearest15,80,3,240,79.44716661,77.25778101,2.1893856,95.92790326,-16.48073665
+Gait,MLP,Subcarrier interpolation,Decimate,decimate15,80,3,240,75.21261195,77.25778101,-2.04516906,95.92790326,-20.7152913
+Gait,WiFlexFormer,Denoising,Wavelet,wavelet,64,3,192,79.95919985,78.16885257,1.79034728,94.92155236,-14.96235252
+Gait,WiFlexFormer,Denoising,Butterworth,butterworth_o5_c0.3,64,3,192,79.23909055,78.16885257,1.07023799,94.92155236,-15.68246181
+Gait,WiFlexFormer,Denoising,Savitzky-Golay,savgol_w7_p3,64,3,192,79.38131283,78.16885257,1.21246027,94.92155236,-15.54023953
+Gait,WiFlexFormer,Denoising,Bandpass,bandpass_0.5-50,64,3,192,74.3931096,78.16885257,-3.77574297,94.92155236,-20.52844276
+Gait,WiFlexFormer,Denoising,Hampel,hampel_w5_s3,64,3,192,77.87155,78.16885257,-0.29730256,94.92155236,-17.05000236
+Gait,WiFlexFormer,Outlier handling,IQR,iqr,160,3,480,78.05484458,78.16885257,-0.11400799,94.92155236,-16.86670778
+Gait,WiFlexFormer,Outlier handling,Z-score,outlier_z-score,160,3,480,78.28286056,78.16885257,0.11400799,94.92155236,-16.63869181
+Gait,WiFlexFormer,Phase calibration,Linear,linear,80,3,240,88.12603087,78.16885257,9.95717831,94.92155236,-6.79552149
+Gait,WiFlexFormer,Phase calibration,Polynomial,polynomial_d3,80,3,240,86.34858711,78.16885257,8.17973455,94.92155236,-8.57296525
+Gait,WiFlexFormer,Phase calibration,STC,stc,80,3,240,88.07319781,78.16885257,9.90434524,94.92155236,-6.84835455
+Gait,WiFlexFormer,Phase calibration,Robust,robust,80,3,240,50.12759447,78.16885257,-28.0412581,94.92155236,-44.79395789
+Gait,WiFlexFormer,Normalization,Z-score,z-score,160,3,480,78.65941087,78.16885257,0.4905583,94.92155236,-16.26214149
+Gait,WiFlexFormer,Normalization,Min-max,min-max,160,3,480,77.67829426,78.16885257,-0.4905583,94.92155236,-17.2432581
+Gait,WiFlexFormer,Subcarrier interpolation,Linear,linear15,80,3,240,78.78759664,78.16885257,0.61874408,94.92155236,-16.13395572
+Gait,WiFlexFormer,Subcarrier interpolation,Cubic,cubic15,80,3,240,78.98056058,78.16885257,0.81170801,94.92155236,-15.94099179
+Gait,WiFlexFormer,Subcarrier interpolation,Nearest,nearest15,80,3,240,80.5654289,78.16885257,2.39657633,94.92155236,-14.35612346
+Gait,WiFlexFormer,Subcarrier interpolation,Decimate,decimate15,80,3,240,74.34182415,78.16885257,-3.82702842,94.92155236,-20.57972822

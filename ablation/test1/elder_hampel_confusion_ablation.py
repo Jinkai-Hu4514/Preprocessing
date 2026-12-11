@@ -15,14 +15,14 @@ from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-from matplotlib.colors import LinearSegmentedColormap
 import numpy as np
 import torch
 from torch.utils.data import DataLoader, Subset
+
+if __package__:
+    from .plot_elder_hampel_confusion import MODELS, RESULTS_DIR, WINDOWS, plot_model
+else:
+    from plot_elder_hampel_confusion import MODELS, RESULTS_DIR, WINDOWS, plot_model
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -40,10 +40,7 @@ from wsdp.utils import load_params, resize_csi_to_fixed_length
 DATASET = "elderAL"
 DATA_DIR = ROOT / "datasets" / "elder"
 SPLIT_DIR = ROOT / "test_elder" / "splits"
-RESULTS_DIR = SCRIPT_DIR / "results" / "elder_hampel_ablation"
-MODELS = (("csitime", "CSI-Time"), ("resnet2d", "ResNet2D"))
 SEEDS = (42, 727, 914)
-WINDOWS = (0, 3, 5, 7, 11)
 ACTION_NAMES = {
     0: "Static",
     1: "Walking",
@@ -55,12 +52,6 @@ ACTION_NAMES = {
 CLASSES = tuple(ACTION_NAMES.values())
 CLASS_COUNT = len(CLASSES)
 PROTOCOL_VERSION = 1
-GREY = "#d9d9d9"
-BLUE = "#9edcf0"
-EDGE = "#303030"
-CMAP = LinearSegmentedColormap.from_list(
-    "hampel_blue", ["#f7fbff", "#d7eaf4", BLUE, "#4a91c2", "#174a83"],
-)
 
 
 @dataclass(frozen=True)
@@ -112,7 +103,9 @@ def load_splits(directory: Path):
     return samples, labels, splits, split_digests
 
 
-def read_sample(sample, data_dir: Path) -> np.ndarray:
+def read_sample(
+    sample, data_dir: Path, *, with_timestamps: bool = False,
+) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
     relative_path, record_index = sample["id"].rsplit("#", 1)
     path = (data_dir / relative_path).resolve()
     if not path.is_relative_to(data_dir) or path.stat().st_size != sample["size"]:
@@ -127,6 +120,11 @@ def read_sample(sample, data_dir: Path) -> np.ndarray:
         data = data[..., None]
     if data.ndim != 3 or not np.isfinite(data).all():
         raise ValueError(f"Invalid CSI values for {sample['id']}")
+    if with_timestamps:
+        timestamps = np.asarray([frame.timestamp for frame in frames], dtype=np.float64)
+        if not np.isfinite(timestamps).all():
+            raise ValueError(f"Invalid timestamps for {sample['id']}")
+        return data, timestamps - timestamps[0]
     return data
 
 
@@ -279,60 +277,6 @@ def confusion_counts(result: Prediction) -> np.ndarray:
     return counts
 
 
-def draw_model(model_name, model_label, matrices, means, deviations, directory):
-    figure = plt.figure(figsize=(13.7, 9.25), layout="constrained")
-    grid = figure.add_gridspec(2, 4, width_ratios=(1, 1, 1, 0.045))
-    figure.suptitle(model_label)
-
-    for index, (window, matrix) in enumerate(zip(WINDOWS, matrices, strict=True)):
-        row, column = divmod(index, 3)
-        axis = figure.add_subplot(grid[row, column])
-        image = axis.imshow(matrix, cmap=CMAP, vmin=0, vmax=1, interpolation="nearest")
-        condition = "No Hampel" if window == 0 else f"{window}-frame Hampel"
-        axis.set_title(f"({chr(97 + index)}) {condition}")
-        axis.set_xticks(range(CLASS_COUNT), CLASSES, rotation=38, ha="right")
-        axis.set_yticks(range(CLASS_COUNT), CLASSES)
-        if row == 1:
-            axis.set_xlabel("Predicted class")
-        if column == 0:
-            axis.set_ylabel("True class")
-        for (true_class, predicted_class), value in np.ndenumerate(matrix):
-            if value >= 0.005:
-                axis.text(
-                    predicted_class, true_class, f"{value:.2f}", ha="center", va="center",
-                    color="white" if value >= 0.55 else "#202020", fontsize=8,
-                )
-
-    figure.colorbar(image, cax=figure.add_subplot(grid[:, 3])).set_label(
-        "Mean row-normalized proportion",
-    )
-    accuracy = figure.add_subplot(grid[1, 2])
-    accuracy.set_box_aspect(1)
-    positions = np.arange(len(WINDOWS))
-    means, deviations = means * 100, deviations * 100
-    accuracy.bar(
-        positions, means, yerr=deviations, color=[GREY] + [BLUE] * 4,
-        edgecolor=EDGE, linewidth=0.8, capsize=3, width=0.64,
-        error_kw={"elinewidth": 0.9, "capthick": 0.9},
-    )
-    accuracy.set(
-        title="(f) Test accuracy (mean ± SD)", xlabel="Hampel window (frames)",
-        ylabel="Accuracy (%)", ylim=(0, max(100, float((means + deviations).max()) + 8)),
-    )
-    accuracy.set_xticks(positions, ["Off", *map(str, WINDOWS[1:])])
-    accuracy.set_axisbelow(True)
-    accuracy.grid(axis="y", linestyle="--", linewidth=0.7, alpha=0.3)
-    for position, mean, deviation in zip(positions, means, deviations):
-        accuracy.text(position, mean + deviation + 2, f"{mean:.1f}%", ha="center", fontsize=8)
-
-    for suffix in ("png", "pdf"):
-        figure.savefig(
-            directory / f"elder_hampel_confusion_{model_name}.{suffix}",
-            dpi=300, facecolor="white",
-        )
-    plt.close(figure)
-
-
 def save_results(results, directory: Path) -> None:
     counts = np.asarray([
         [[confusion_counts(results[model, window, seed]) for seed in SEEDS] for window in WINDOWS]
@@ -368,12 +312,9 @@ def save_results(results, directory: Path) -> None:
                     deviations[model_index, window_index],
                 ])
 
-    with plt.rc_context({
-        "font.family": "serif", "font.serif": ["Times New Roman", "DejaVu Serif"],
-        "font.size": 9, "axes.edgecolor": EDGE, "pdf.fonttype": 42,
-    }):
-        for index, (model, label) in enumerate(MODELS):
-            draw_model(model, label, mean_matrices[index], means[index], deviations[index], directory)
+    for index, (model, label) in enumerate(MODELS):
+        data = mean_matrices[index], means[index], deviations[index]
+        plot_model(model, label, data, CLASSES, directory)
 
 
 def main():

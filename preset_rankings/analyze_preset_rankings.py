@@ -11,6 +11,7 @@ from scipy.stats import kendalltau
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap
 
 
 ANALYSIS_DIR = Path(__file__).resolve().parent
@@ -32,7 +33,14 @@ PRESET_LABELS = {
 PRESETS = tuple(PRESET_LABELS)
 SEEDS = (42, 727, 914)
 REFERENCE = "high_quality"
-HEATMAP_CMAP = "Blues"
+HEATMAP_CMAP = LinearSegmentedColormap.from_list(
+    "custom_diverging", ["#762E24", "#BC8970", "#F7F5F4", "#6996B1", "#16365C"], N=256,
+)
+HEATMAP_STYLE = {
+    "font.family": ["Arial", "DejaVu Sans"],
+    "figure.facecolor": "white",
+    "axes.facecolor": "white",
+}
 
 
 def load_seed_scores(dataset, metric):
@@ -153,7 +161,7 @@ def add_heatmap_grid(ax, shape):
     ax.set_xticks([col + 0.5 for col in range(columns - 1)], minor=True)
     ax.set_yticks([row + 0.5 for row in range(rows - 1)], minor=True)
     ax.tick_params(which="minor", length=0)
-    ax.grid(which="minor", color="white", linewidth=0.65)
+    ax.grid(which="minor", color="white", linewidth=0.5)
     ax.spines[:].set_visible(False)
 
 
@@ -164,29 +172,37 @@ def save_heatmap(fig, path):
     plt.close(fig)
 
 
-def plot_kendall(matrices, counts, metric, path):
-    fig, axes = plt.subplots(2, 2, figsize=(11.5, 9), layout="constrained")
+def draw_kendall_panels(axes, matrices, *, aspect="equal"):
     labels = list(PRESET_LABELS.values())
+    axes[1, 0].set_xticks(range(len(labels)), labels)
+    axes[1, 0].set_yticks(range(len(labels)), labels)
+
     for ax, (dataset, matrix) in zip(axes.flat, matrices.items()):
         values = matrix.to_numpy()
-        image = ax.imshow(values, cmap=HEATMAP_CMAP, vmin=-1, vmax=1, interpolation="nearest")
-        ax.set_title(f"{dataset} ({counts[dataset]} common models)")
-        ax.set_xticks(range(len(labels)), labels, fontsize=8)
-        ax.set_yticks(range(len(labels)), labels, fontsize=8)
-        ax.tick_params(length=0)
+        image = ax.imshow(values, cmap=HEATMAP_CMAP, vmin=-1, vmax=1, aspect=aspect, interpolation="nearest")
+        ax.set_title(dataset, loc="left", fontsize=10, fontweight="bold")
+        ax.tick_params(length=0, labelsize=7)
         add_heatmap_grid(ax, values.shape)
         for (row, column), value in matrix.stack().items():
             ax.text(
                 PRESETS.index(column), PRESETS.index(row), f"{value:.2f}",
-                ha="center", va="center", color=heatmap_text_color(image, value),
+                ha="center", va="center", fontsize=8, color=heatmap_text_color(image, value),
             )
-    metric_label = "test accuracy" if metric == "test_acc" else "macro-F1"
-    fig.suptitle(f"Model ranking agreement across preprocessing presets ({metric_label})")
-    fig.colorbar(image, ax=axes, shrink=0.8, label="Kendall's τ-b")
-    save_heatmap(fig, path)
+    return image
 
 
-def plot_model_rank_heatmap(rank_changes, path):
+def plot_kendall(matrices, path):
+    with plt.rc_context(HEATMAP_STYLE):
+        fig, axes = plt.subplots(2, 2, figsize=(7.6, 6.85), sharex=True, sharey=True, layout="constrained")
+        fig.get_layout_engine().set(w_pad=0.075, h_pad=0.075, hspace=0.045)
+        image = draw_kendall_panels(axes, matrices)
+        colorbar = fig.colorbar(image, ax=axes, aspect=36, pad=0.025, ticks=[-1, -0.5, 0, 0.5, 1])
+        colorbar.ax.tick_params(labelsize=8, length=3)
+        colorbar.outline.set_linewidth(0.5)
+        save_heatmap(fig, path)
+
+
+def draw_model_rank_panels(axes, rank_changes):
     ranks_by_dataset = {
         dataset: group.set_index("model")[list(PRESETS)].sort_values(REFERENCE, kind="stable")
         for dataset, group in rank_changes.groupby("dataset", sort=False)
@@ -197,32 +213,35 @@ def plot_model_rank_heatmap(rank_changes, path):
     }
     max_gain = max(gains.abs().to_numpy().max() for gains in gains_by_dataset.values())
     limit = max(1, ceil(max_gain))
+    axes[1, 0].set_xticks(range(len(PRESETS)), list(PRESET_LABELS.values()))
 
-    fig, axes = plt.subplots(2, 2, figsize=(13.6, 9.8))
-    fig.subplots_adjust(left=0.145, right=0.97, top=0.94, bottom=0.14, wspace=0.34, hspace=0.28)
     for ax, (dataset, ranks) in zip(axes.flat, ranks_by_dataset.items()):
         gains = gains_by_dataset[dataset].to_numpy()
         image = ax.imshow(
             gains, cmap=HEATMAP_CMAP, vmin=-limit, vmax=limit, aspect="auto", interpolation="nearest"
         )
-        ax.set_title(f"{dataset} (n = {len(ranks)})", loc="left", fontweight="bold", pad=9)
-        ax.set_xticks(range(len(PRESETS)), PRESET_LABELS.values(), fontsize=9)
-        ax.set_yticks(range(len(ranks)), ranks.index, fontsize=9)
-        ax.tick_params(which="both", length=0, pad=5)
+        ax.set_title(dataset, loc="left", fontsize=10, fontweight="bold")
+        ax.set_yticks(range(len(ranks)), ranks.index)
+        ax.tick_params(length=0, labelsize=7)
         add_heatmap_grid(ax, gains.shape)
 
         for row, rank_values in enumerate(ranks.to_numpy()):
             for col, rank in enumerate(rank_values):
                 color = heatmap_text_color(image, gains[row, col])
-                ax.text(col, row, f"{rank:g}", ha="center", va="center", color=color, fontsize=9.5)
+                ax.text(col, row, f"{rank:g}", ha="center", va="center", color=color, fontsize=8)
+    return image, limit
 
-    colorbar_ax = fig.add_axes([0.36, 0.057, 0.32, 0.015])
-    colorbar = fig.colorbar(image, cax=colorbar_ax, orientation="horizontal", ticks=[-limit, 0, limit])
-    colorbar.ax.set_xticklabels([f"−{limit}", "0", f"+{limit}"])
-    colorbar.ax.tick_params(length=0, pad=4)
-    colorbar.set_label("Places gained vs. High quality")
-    colorbar.outline.set_visible(False)
-    save_heatmap(fig, path)
+
+def plot_model_rank_heatmap(rank_changes, path):
+    with plt.rc_context(HEATMAP_STYLE):
+        fig, axes = plt.subplots(2, 2, figsize=(8.4, 7.1), sharex=True, layout="constrained")
+        fig.get_layout_engine().set(w_pad=0.075, h_pad=0.075, hspace=0.045)
+        image, limit = draw_model_rank_panels(axes, rank_changes)
+        colorbar = fig.colorbar(image, ax=axes, aspect=36, pad=0.025)
+        colorbar.set_ticks([-limit, 0, limit], labels=[f"−{limit}", "0", f"+{limit}"])
+        colorbar.ax.tick_params(labelsize=8, length=3)
+        colorbar.outline.set_linewidth(0.5)
+        save_heatmap(fig, path)
 
 
 def main():
@@ -233,7 +252,7 @@ def main():
     )
     args = parser.parse_args()
 
-    ranks, changes, winners, pairs, matrices, counts = [], [], [], [], {}, {}
+    ranks, changes, winners, pairs, matrices = [], [], [], [], {}
     for dataset in DATASETS:
         dataset_ranks, dataset_changes, dataset_winners, dataset_pairs, matrix = analyze_dataset(
             dataset, args.metric
@@ -243,7 +262,6 @@ def main():
         winners.extend(dataset_winners)
         pairs.extend(dataset_pairs)
         matrices[dataset] = matrix
-        counts[dataset] = len(dataset_changes)
 
     results_dir = ANALYSIS_DIR / "results"
     output_dir = args.output_dir or results_dir
@@ -254,7 +272,7 @@ def main():
     rank_changes.to_csv(output_dir / f"model_rank_changes{suffix}.csv", index=False)
     pd.DataFrame(winners).to_csv(output_dir / f"preset_winners{suffix}.csv", index=False)
     pd.DataFrame(pairs).to_csv(output_dir / f"kendall_pairs{suffix}.csv", index=False)
-    plot_kendall(matrices, counts, args.metric, output_dir / f"kendall_heatmaps{suffix}.png")
+    plot_kendall(matrices, output_dir / f"kendall_heatmaps{suffix}.png")
     plot_model_rank_heatmap(rank_changes, output_dir / f"model_rank_heatmap{suffix}.png")
     print(f"Wrote preset ranking results to {output_dir.resolve()}")
 

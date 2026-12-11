@@ -39,7 +39,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from sklearn.metrics import accuracy_score, f1_score
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Subset, TensorDataset
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SOURCE_ROOT = PROJECT_ROOT / "SDP-Sensing-Data-Protocol-for-Scalable-Wireless-Sensing-main"
@@ -61,7 +61,7 @@ DATA_FOLDER = "gait"
 MODEL_NAME = "mlpmodel"
 STAGE = "full"
 SEEDS = (42, 727, 914)
-CUDA_DEVICE_INDEX = 2  # 对应 nvidia-smi 中的 GPU 编号。
+CUDA_DEVICE_INDEX = 0  # 对应 nvidia-smi 中的 GPU 编号。
 PARALLEL_WORKERS = 16  # 22 vCPU / 110 GB 服务器的初始设置，可按实际吞吐调整。
 DATA_PATH = PROJECT_ROOT / "datasets" / DATA_FOLDER
 OUTPUT_ROOT = Path(__file__).resolve().parent
@@ -432,22 +432,48 @@ def process_data(raw, pipeline_steps, padding_length, prefix_cache, labels, grou
     return processed_data
 
 
+def build_shared_dataset(data, labels, steps):
+    """分批调用原版 SDP CSIDataset，仅保留一份 float32 训练数据。"""
+    block_size = 128
+    shared_data = None
+    for start in range(0, len(data), block_size):
+        stop = min(start + block_size, len(data))
+        chunk = CSIDataset(data[start:stop], labels[start:stop],
+                           dataset_name=DATASET_NAME, pipeline_steps=steps)
+        if shared_data is None:
+            shared_data = torch.empty((len(data), *chunk.data_list.shape[1:]),
+                                      dtype=chunk.data_list.dtype, device="cpu")
+        shared_data[start:stop].copy_(chunk.data_list)
+        del chunk
+    return TensorDataset(shared_data, torch.from_numpy(labels).long())
+
+
 def split_data(data, labels, groups, indices, pipeline_steps, split_digest):
-    """step 3：使用共享索引；XRF55 使用源码的训练集归一化。"""
+    """step 3：通过 Subset 共享原始数组；XRF55 保留源码划分逻辑。"""
     print("step 3: split_data; split_digest=", split_digest)
     for name, index in zip(("train", "validation", "test"), indices):
         print(f"{name}: n={len(index)}, groups={sorted(set(groups[index].tolist()))}, labels={dict(Counter(labels[index].tolist()))}")
     if DATASET_NAME == "xrf55":
         return _create_xrf55_repetition_split(data, labels, groups, pipeline_steps=pipeline_steps)
-    return tuple(data[index] for index in indices) + tuple(labels[index] for index in indices)
+
+    # data 是共享 TensorDataset；Subset 仅保存索引，不复制训练数据。
+    return tuple(Subset(data, index) for index in indices)
 
 
 def build_loaders(split, steps, batch_size, seed):
-    """step 4：每个模型重建随机生成器，保证模型顺序不影响 shuffle。"""
+    """step 4：DataLoader 直接读取 Subset，避免再次转换和复制完整数据。"""
     print("step 4: build_loaders; batch=", batch_size)
-    return tuple(DataLoader(CSIDataset(split[i], split[i + 3], dataset_name=DATASET_NAME, pipeline_steps=steps),
-                            batch_size=batch_size, shuffle=i == 0, num_workers=0,
-                            generator=torch.Generator().manual_seed(seed)) for i in range(3))
+    if DATASET_NAME == "xrf55":
+        datasets = [
+            # XRF55 仍使用原有训练集归一化路径。
+            CSIDataset(split[i], split[i + 3], dataset_name=DATASET_NAME, pipeline_steps=steps)
+            for i in range(3)
+        ]
+    else:
+        datasets = split
+    return tuple(DataLoader(dataset, batch_size=batch_size, shuffle=i == 0, num_workers=0,
+                            generator=torch.Generator().manual_seed(seed))
+                 for i, dataset in enumerate(datasets))
 
 
 def create_registered_model(name, classes, input_shape):
@@ -553,7 +579,15 @@ def run_model(seed, name, steps, model_name, split, pipeline_log, params, classe
                     raise RuntimeError(error)
                 set_seed(seed)
                 loaders = build_loaders(split, steps, params["batch"], seed)
-                model, device = create_registered_model(model_name, len(classes), tuple(loaders[0].dataset.data_list.shape[1:]))
+                # 兼容 Subset(TensorDataset) 的内存共享数据结构；XRF55 等仍兼容原 CSIDataset。
+                train_dataset = loaders[0].dataset
+                while isinstance(train_dataset, Subset):
+                    train_dataset = train_dataset.dataset
+                if isinstance(train_dataset, TensorDataset):
+                    input_shape = tuple(train_dataset.tensors[0].shape[1:])
+                else:
+                    input_shape = tuple(train_dataset.data_list.shape[1:])
+                model, device = create_registered_model(model_name, len(classes), input_shape)
                 checkpoint, elapsed = train_registered_model(model, device, loaders, params, output)
                 val, test, f1 = evaluate_checkpoint(model, device, loaders[2], checkpoint, len(classes))
                 row.update(best_val_acc=val, test_acc=test, macro_f1=f1, training_seconds=elapsed, status="ok")
@@ -619,8 +653,6 @@ def run_experiments(executor, cache_dir, start=0, stop=160):
             pending[seed] = []
             for model in models:
                 old = summaries[seed].get((name, model), {})
-                if old.get("status") == "failed":
-                    continue
                 complete = (old.get("status") == "ok" and old.get("run_digest") == run_digest
                             and old.get("split_digest") == splits[seed][1]
                             and all((Path(old.get("output_dir", "")) / filename).is_file()
@@ -636,6 +668,10 @@ def run_experiments(executor, cache_dir, start=0, stop=160):
             # step 2：处理一次，仅复制统计信息供所有种子/模型的日志复用。
             data = process_data(raw, steps, params["padding_length"], prefix_cache,
                                 labels, groups, classes, executor, cache_dir, summary_log=process_capture)
+            if DATASET_NAME != "xrf55":
+                # 一次转换，三个种子共享；覆盖原引用后释放预处理大数组。
+                data = build_shared_dataset(data, labels, steps)
+                release_cpu_memory()
         except (CacheStorageError, MemoryError):
             raise
         except Exception:

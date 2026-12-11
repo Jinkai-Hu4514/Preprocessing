@@ -11,7 +11,10 @@ from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator, MultipleLocator, PercentFormatter
 import numpy as np
 
-from count_spikes import ACTION_NAMES, RESULTS, SYNC_THRESHOLDS
+if __package__:
+    from .count_spikes import ACTION_NAMES, RESULTS, SYNC_THRESHOLDS
+else:
+    from count_spikes import ACTION_NAMES, RESULTS, SYNC_THRESHOLDS
 
 
 SEEDS = (42, 727, 914)
@@ -53,7 +56,7 @@ def style_axis(ax, grid_axis="y"):
     ax.grid(axis=grid_axis, color="#E1E6ED", linewidth=0.8)
 
 
-def plot_macro_f1(panel, rows):
+def draw_macro_f1(ax, rows, colors=MODEL_COLORS):
     groups = (("spikes", "Spikes only", MODELS), ("raw", "Raw CSI", MODELS[:2]))
     pairs = {(condition, model) for condition, _, models in groups for model in models}
     selected = [row for row in rows if (row["input"], row["model"]) in pairs]
@@ -64,9 +67,8 @@ def plot_macro_f1(panel, rows):
     if any(not 0 <= value <= 1 for value in scores.values()):
         raise ValueError("Macro-F1 values must be between 0 and 1")
 
-    ax = panel.add_axes((0.13, 0.15, 0.85, 0.71))
     width = 0.23
-    for index, (model, color) in enumerate(zip(MODELS, MODEL_COLORS)):
+    for index, (model, color) in enumerate(zip(MODELS, colors)):
         positions, model_scores = [], []
         for group_index, (condition, _, models) in enumerate(groups):
             if model in models:
@@ -82,6 +84,11 @@ def plot_macro_f1(panel, rows):
     ax.set_xlim(-0.52, len(groups) - 0.48)
     ax.set_ylim(0, 1)
     ax.yaxis.set_major_locator(MultipleLocator(0.2))
+
+
+def plot_macro_f1(panel, rows):
+    ax = panel.add_axes((0.13, 0.15, 0.85, 0.71))
+    draw_macro_f1(ax, rows)
     ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.02), ncols=3, frameon=False)
     style_axis(ax)
 
@@ -119,11 +126,10 @@ def plot_segment_lengths(panel, rows):
     style_axis(ax)
 
 
-def plot_synchrony(panel, rows):
-    ax = panel.add_axes((0.11, 0.15, 0.87, 0.72))
+def draw_synchrony(ax, rows, colors=MODEL_COLORS):
     positions = np.arange(len(rows))
     width = 0.23
-    for index, (threshold, color) in enumerate(zip(SYNC_THRESHOLDS, MODEL_COLORS)):
+    for index, (threshold, color) in enumerate(zip(SYNC_THRESHOLDS, colors)):
         values = [float(row[f"sync_{threshold}_fraction"]) for row in rows]
         ax.bar(positions + (index - 1) * width, values, width, color=color, label=f"≥{threshold}% of subcarriers")
 
@@ -131,6 +137,11 @@ def plot_synchrony(panel, rows):
     ax.set_ylim(bottom=0)
     ax.set_ylabel("Fraction of spike frames")
     ax.yaxis.set_major_formatter(PercentFormatter(1))
+
+
+def plot_synchrony(panel, rows):
+    ax = panel.add_axes((0.11, 0.15, 0.87, 0.72))
+    draw_synchrony(ax, rows)
     ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.02), ncols=3, frameon=False)
     style_axis(ax)
 

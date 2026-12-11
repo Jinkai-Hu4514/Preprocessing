@@ -18,10 +18,11 @@ RESULTS_DIR = SCRIPT_DIR / "results"
 OUTPUT_STEM = "elder_hampel_replacements_by_activity"
 ACTIONS = ("Static", "Walking", "Fall", "Sleeping", "Drinking", "Sitting / TV")
 RUN_FIELDS = (
-    ("segments_1_frame", "1-frame runs", "#376895"),
-    ("segments_2_frames", "2-frame runs", "#dfa15a"),
-    ("segments_3plus_frames", "≥3-frame runs", "#168377"),
+    ("segments_1_frame", "1-frame runs"),
+    ("segments_2_frames", "2-frame runs"),
+    ("segments_3plus_frames", "≥3-frame runs"),
 )
+RUN_COLORS = ("#376895", "#dfa15a", "#168377")
 
 
 def calculate_rates(csv_path):
@@ -40,7 +41,7 @@ def calculate_rates(csv_path):
 
             action["frames"] += frame_count
             action["affected_frames"] += len(affected_indices)
-            for field, _, _ in RUN_FIELDS:
+            for field, _ in RUN_FIELDS:
                 run_count = int(row[field])
                 if run_count < 0:
                     raise ValueError(f"Negative run count for {row['sample_id']} in {field}")
@@ -50,30 +51,29 @@ def calculate_rates(csv_path):
     run_rates = []
     for activity in ACTIONS:
         action = counts[activity]
-        total_runs = sum(action[field] for field, _, _ in RUN_FIELDS)
+        total_runs = sum(action[field] for field, _ in RUN_FIELDS)
         if not action["frames"] or not total_runs:
             raise ValueError(f"Missing frames or replacement runs for {activity}")
         frame_rates.append(action["affected_frames"] / action["frames"])
-        run_rates.append(tuple(action[field] / total_runs for field, _, _ in RUN_FIELDS))
+        run_rates.append(tuple(action[field] / total_runs for field, _ in RUN_FIELDS))
     return frame_rates, run_rates
 
 
-def draw_figure(frame_rates, run_rates):
-    figure, axis = plt.subplots(figsize=(10.4, 4.75), facecolor="white")
-    figure.subplots_adjust(left=0.092, right=0.982, top=0.875, bottom=0.105)
-
+def draw_replacements(
+    axis, frame_rates, run_rates, *, frame_color="#c1cbd6", run_colors=RUN_COLORS,
+    label_colors=("white", "#3a2513", "#0f6b60"),
+):
     positions = range(len(ACTIONS))
     left = [position - 0.19 for position in positions]
     right = [position + 0.19 for position in positions]
-    affected_bars = axis.bar(left, frame_rates, width=0.33, color="#c1cbd6", label="Affected frames")
+    affected_bars = axis.bar(left, frame_rates, width=0.33, color=frame_color, label="Affected frames")
     axis.bar_label(
         affected_bars, labels=[f"{rate:.1%}" for rate in frame_rates],
         padding=4, fontsize=9.4, color="#35465a",
     )
 
     bottoms = [0.0] * len(ACTIONS)
-    label_colors = ("white", "#3a2513", "#0f6b60")
-    for layer, ((_, label, color), rates) in enumerate(zip(RUN_FIELDS, zip(*run_rates))):
+    for layer, ((_, label), color, rates) in enumerate(zip(RUN_FIELDS, run_colors, zip(*run_rates))):
         axis.bar(right, rates, bottom=bottoms, width=0.33, color=color, label=label)
         top_layer = layer == len(RUN_FIELDS) - 1
         for position, bottom, rate in zip(right, bottoms, rates):
@@ -86,12 +86,19 @@ def draw_figure(frame_rates, run_rates):
                 )
         bottoms = [bottom + rate for bottom, rate in zip(bottoms, rates)]
 
-    axis.set_axisbelow(True)
-    axis.grid(axis="y", color="#e4eaf0", linewidth=0.8)
     axis.set(ylim=(0, 1.07), xlim=(-0.61, len(ACTIONS) - 0.39), ylabel="Percentage")
     axis.set_yticks((0, 0.2, 0.4, 0.6, 0.8, 1))
     axis.yaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0))
     axis.set_xticks(positions, ACTIONS)
+
+
+def draw_figure(frame_rates, run_rates):
+    figure, axis = plt.subplots(figsize=(10.4, 4.75), facecolor="white")
+    figure.subplots_adjust(left=0.092, right=0.982, top=0.875, bottom=0.105)
+    draw_replacements(axis, frame_rates, run_rates)
+
+    axis.set_axisbelow(True)
+    axis.grid(axis="y", color="#e4eaf0", linewidth=0.8)
     axis.tick_params(axis="both", length=0, pad=8)
     axis.spines[["top", "left", "right"]].set_visible(False)
     axis.spines["bottom"].set_color("#9dabb8")

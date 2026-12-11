@@ -1,0 +1,13 @@
+{
+  "filter": {
+    "order": 4,
+    "low_freq": 0.5,
+    "high_freq": 50.0,
+    "fs": 1000.0
+  },
+  "minimum_frames": 28,
+  "valid_samples": 2404,
+  "bypass_samples": 2010,
+  "bypass_rate": 0.8361064891846922,
+  "bypass_unchanged_samples": 2010
+}
